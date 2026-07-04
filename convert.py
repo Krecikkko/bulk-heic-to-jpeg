@@ -1,166 +1,248 @@
-from pathlib import Path
+#!/usr/bin/env python3
+"""
+convert_heic_tree.py
+
+Umieść ten plik w katalogu projektu, np.:
+
+    /project/convert_heic_tree.py
+    /project/zdjecia/
+
+Domyślnie skrypt:
+- czyta pliki z:      ./zdjecia
+- zapisuje wynik do: ./zdjecia-output
+- zachowuje strukturę podfolderów
+- konwertuje .heic/.heif do .jpg
+- kopiuje wszystkie pozostałe pliki bez zmian
+- zachowuje metadane plikowe tam, gdzie pozwala na to system
+- próbuje zachować EXIF i ICC przy konwersji HEIC -> JPG
+
+Instalacja zależności:
+
+    python -m pip install pillow pillow-heif
+
+Uruchomienie:
+
+    python convert_heic_tree.py
+
+Opcjonalnie:
+
+    python convert_heic_tree.py --input zdjecia --output zdjecia-output --quality 95 --overwrite
+"""
+
+from __future__ import annotations
+
+import argparse
 import shutil
-import logging
+import sys
+from pathlib import Path
+from typing import Iterable
 
-from PIL import Image, ImageOps, ExifTags
-import pillow_heif
-
-pillow_heif.register_heif_opener()
-
-OUTPUT_DIR_NAME = "output"
-LOG_FILE_NAME = "conversion.log"
-JPEG_QUALITY = 95
-
-# Find the EXIF tag ID for image orientation
-ORIENTATION_TAG = next(
-    tag_id for tag_id, tag_name in ExifTags.TAGS.items() if tag_name == "Orientation"
-)
+from PIL import Image, UnidentifiedImageError
+from pillow_heif import register_heif_opener
 
 
-def setup_logging(log_path: Path) -> None:
-    """Configure logging to write to a file."""
-    logging.basicConfig(
-        filename=log_path,
-        filemode="w",
-        level=logging.INFO,
-        format="%(asctime)s [%(levelname)s] %(message)s",
-        encoding="utf-8",
+HEIC_EXTENSIONS = {".heic", ".heif", ".heics", ".heifs", ".hif"}
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Rekursywnie konwertuje HEIC/HEIF do JPG i kopiuje resztę plików do folderu output."
+    )
+    parser.add_argument(
+        "--input",
+        default="zdjecia",
+        help="Folder wejściowy ze zdjęciami/filmami. Domyślnie: zdjecia",
+    )
+    parser.add_argument(
+        "--output",
+        default="zdjecia-output",
+        help="Folder wyjściowy. Domyślnie: zdjecia-output",
+    )
+    parser.add_argument(
+        "--quality",
+        type=int,
+        default=95,
+        help="Jakość JPG od 1 do 95. Domyślnie: 95",
+    )
+    parser.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Nadpisuj istniejące pliki w folderze output.",
+    )
+    return parser.parse_args()
+
+
+def iter_files(root: Path) -> Iterable[Path]:
+    for path in root.rglob("*"):
+        if path.is_file():
+            yield path
+
+
+def is_heic(path: Path) -> bool:
+    return path.suffix.lower() in HEIC_EXTENSIONS
+
+
+def ensure_parent_dir(path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+
+def prepare_destination(path: Path, overwrite: bool) -> bool:
+    """
+    Zwraca True, jeżeli można zapisać plik.
+    Zwraca False, jeżeli plik istnieje i nie chcemy nadpisywać.
+    """
+    ensure_parent_dir(path)
+
+    if path.exists():
+        if overwrite:
+            path.unlink()
+            return True
+        return False
+
+    return True
+
+
+def make_jpeg_compatible(image: Image.Image) -> Image.Image:
+    """
+    JPEG nie obsługuje kanału alpha, więc dla obrazów z przezroczystością
+    spłaszczamy je na białym tle. Standardowe zdjęcia z telefonu zwykle są RGB.
+    """
+    has_alpha = image.mode in ("RGBA", "LA") or (
+        image.mode == "P" and "transparency" in image.info
     )
 
+    if has_alpha:
+        rgba = image.convert("RGBA")
+        background = Image.new("RGB", rgba.size, (255, 255, 255))
+        background.paste(rgba, mask=rgba.getchannel("A"))
+        return background
 
-def make_unique_path(path: Path) -> Path:
-    """Return a unique file path by appending _1, _2, etc. if needed."""
-    if not path.exists():
-        return path
+    if image.mode not in ("RGB", "L", "CMYK"):
+        return image.convert("RGB")
 
-    parent = path.parent
-    stem = path.stem
-    suffix = path.suffix
-    counter = 1
-
-    while True:
-        candidate = parent / f"{stem}_{counter}{suffix}"
-        if not candidate.exists():
-            return candidate
-        counter += 1
+    return image
 
 
-def copy_file(src: Path, dst_dir: Path, reason: str) -> None:
-    """Copy a file to the output directory and log the reason."""
-    target = make_unique_path(dst_dir / src.name)
-    shutil.copy2(src, target)
-    logging.info(f"COPIED: {src.name} -> {target.name} | {reason}")
-    print(f"COPY: {src.name}")
-
-
-def convert_heic_to_jpg(src: Path, dst_dir: Path) -> bool:
-    """
-    Convert a HEIC image to JPG while preserving EXIF and ICC profile when possible.
-    Automatically applies EXIF orientation.
-    """
-    target = make_unique_path(dst_dir / f"{src.stem}.jpg")
+def convert_heic_to_jpg(src: Path, dst: Path, quality: int, overwrite: bool) -> str:
+    if not prepare_destination(dst, overwrite):
+        return "skipped_exists"
 
     try:
-        with Image.open(src) as img:
-            # Preserve metadata when available:
-            # - EXIF may contain e.g. DateTimeOriginal and GPS data
-            # - ICC profile preserves color profile information
-            raw_exif = img.info.get("exif")
-            icc_profile = img.info.get("icc_profile")
+        with Image.open(src) as image:
+            # W HEIC/HEIF może być więcej niż jedna klatka/obraz.
+            # Dla typowych zdjęć z telefonu zapisujemy obraz główny/pierwszy.
+            try:
+                image.seek(0)
+            except EOFError:
+                pass
 
-            # Apply rotation based on EXIF orientation
-            img = ImageOps.exif_transpose(img)
+            exif = image.info.get("exif")
+            icc_profile = image.info.get("icc_profile")
 
-            # After transposing, reset Orientation to 1
-            # so the saved JPEG does not keep outdated rotation info
-            exif = img.getexif()
-            if exif:
-                exif[ORIENTATION_TAG] = 1
-                raw_exif = exif.tobytes()
-
-            # JPEG requires RGB mode
-            if img.mode != "RGB":
-                img = img.convert("RGB")
+            output_image = make_jpeg_compatible(image)
 
             save_kwargs = {
                 "format": "JPEG",
-                "quality": JPEG_QUALITY,
+                "quality": max(1, min(quality, 95)),
                 "optimize": True,
             }
 
-            if raw_exif:
-                save_kwargs["exif"] = raw_exif
+            if exif:
+                save_kwargs["exif"] = exif
 
             if icc_profile:
                 save_kwargs["icc_profile"] = icc_profile
 
-            img.save(target, **save_kwargs)
+            output_image.save(dst, **save_kwargs)
 
-        logging.info(f"CONVERTED: {src.name} -> {target.name}")
-        print(f"OK  : {src.name} -> {target.name}")
-        return True
+        # Zachowanie metadanych plikowych, np. czasu modyfikacji.
+        shutil.copystat(src, dst, follow_symlinks=True)
+        return "converted"
 
-    except Exception as exc:
-        logging.exception(f"CONVERSION ERROR: {src.name} | {exc}")
-        print(f"ERR : {src.name} -> {exc}")
-        return False
+    except (UnidentifiedImageError, OSError, ValueError) as exc:
+        if dst.exists():
+            try:
+                dst.unlink()
+            except OSError:
+                pass
+        print(f"[BŁĄD] Nie udało się przekonwertować: {src} -> {dst} ({exc})")
+        return "failed"
 
 
-def main() -> None:
-    """Process files in the script directory and save results to the output folder."""
-    base_dir = Path(__file__).resolve().parent
-    output_dir = base_dir / OUTPUT_DIR_NAME
-    log_file = base_dir / LOG_FILE_NAME
+def copy_file(src: Path, dst: Path, overwrite: bool) -> str:
+    if not prepare_destination(dst, overwrite):
+        return "skipped_exists"
 
-    output_dir.mkdir(exist_ok=True)
-    setup_logging(log_file)
+    try:
+        shutil.copy2(src, dst)
+        return "copied"
+    except OSError as exc:
+        if dst.exists():
+            try:
+                dst.unlink()
+            except OSError:
+                pass
+        print(f"[BŁĄD] Nie udało się skopiować: {src} -> {dst} ({exc})")
+        return "failed"
 
-    logging.info(f"Processing started in directory: {base_dir}")
-    logging.info(f"Output directory: {output_dir}")
 
-    processed = 0
-    converted = 0
-    copied = 0
-    failed = 0
+def main() -> int:
+    args = parse_args()
 
-    script_name = Path(__file__).name
+    if not 1 <= args.quality <= 95:
+        print("[BŁĄD] --quality musi być w zakresie 1-95.")
+        return 2
 
-    for item in base_dir.iterdir():
-        if item.is_dir():
-            continue
-        if item.name in {LOG_FILE_NAME, script_name}:
-            continue
+    project_dir = Path.cwd()
+    input_dir = (project_dir / args.input).resolve()
+    output_dir = (project_dir / args.output).resolve()
 
-        processed += 1
+    if not input_dir.exists() or not input_dir.is_dir():
+        print(f"[BŁĄD] Folder wejściowy nie istnieje albo nie jest folderem: {input_dir}")
+        return 2
 
-        if item.suffix.lower() == ".heic":
-            success = convert_heic_to_jpg(item, output_dir)
-            if success:
-                converted += 1
-            else:
-                failed += 1
-                copy_file(
-                    item,
-                    output_dir,
-                    "original HEIC file copied after failed conversion",
-                )
-                copied += 1
+    # Zabezpieczenie przed sytuacją, w której output znajduje się wewnątrz input
+    # i skrypt zacząłby kopiować własny output.
+    try:
+        output_dir.relative_to(input_dir)
+        print("[BŁĄD] Folder output nie może znajdować się wewnątrz folderu input.")
+        return 2
+    except ValueError:
+        pass
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    register_heif_opener()
+
+    stats = {
+        "converted": 0,
+        "copied": 0,
+        "skipped_exists": 0,
+        "failed": 0,
+    }
+
+    for src in iter_files(input_dir):
+        relative_path = src.relative_to(input_dir)
+
+        if is_heic(src):
+            dst = output_dir / relative_path.with_suffix(".jpg")
+            result = convert_heic_to_jpg(src, dst, args.quality, args.overwrite)
         else:
-            copy_file(item, output_dir, "file skipped by converter")
-            copied += 1
+            dst = output_dir / relative_path
+            result = copy_file(src, dst, args.overwrite)
 
-    summary = (
-        f"Finished. Processed: {processed}, "
-        f"converted HEIC->JPG: {converted}, "
-        f"copied without changes: {copied}, "
-        f"conversion errors: {failed}"
-    )
+        stats[result] += 1
 
-    logging.info(summary)
-    print("\n" + summary)
-    print(f"Log saved to: {log_file}")
-    print(f"Output files are in: {output_dir}")
+    print("\nGotowe.")
+    print(f"Folder wejściowy:  {input_dir}")
+    print(f"Folder wyjściowy: {output_dir}")
+    print(f"Przekonwertowano HEIC/HEIF: {stats['converted']}")
+    print(f"Skopiowano pozostałe pliki: {stats['copied']}")
+    print(f"Pominięto istniejące pliki: {stats['skipped_exists']}")
+    print(f"Błędy: {stats['failed']}")
+
+    return 1 if stats["failed"] else 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
