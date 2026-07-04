@@ -1,30 +1,73 @@
 # bulk-heic-to-jpg
 
-A simple Python script for batch converting `.HEIC` images to `.JPG` while preserving metadata when possible.
+Python script for batch converting `.HEIC` / `.HEIF` photos to `.JPG` while preserving the original folder structure and metadata when possible.
 
-It scans the folder where the script is located, converts all `.heic` files to `.jpg`, copies all other files unchanged, and saves everything into an `output` folder.
+The script is intended to be placed in a project folder, for example:
+
+```text
+project/
+├── convert_heic_tree.py
+└── zdjecia/
+    ├── album-1/
+    │   ├── photo1.HEIC
+    │   ├── photo2.jpg
+    │   └── video1.mov
+    └── album-2/
+        ├── image.png
+        └── photo3.heic
+```
+
+After running the script, the result will be saved in:
+
+```text
+project/
+└── zdjecia-output/
+```
+
+The `zdjecia-output` folder will contain the same folder structure as `zdjecia`.
 
 ## Features
 
-- Batch converts `.HEIC` files to `.JPG`
-- Preserves EXIF metadata when available
-- Preserves ICC color profile when available
-- Automatically fixes image orientation based on EXIF data
-- Copies non-HEIC files without modifying them
-- Avoids overwriting files by generating unique filenames
-- Creates a log file with processing details
+- Recursively scans the input folder and all its subfolders
+- Converts `.heic`, `.heif`, `.heics`, `.heifs` and `.hif` files to `.jpg`
+- Copies all non-HEIC files unchanged, including:
+  - `.jpg`
+  - `.jpeg`
+  - `.png`
+  - videos such as `.mov`, `.mp4`, `.avi`
+  - any other files found in the input folder
+- Preserves the original folder structure
+- Creates the output folder automatically if it does not exist
+- Preserves file metadata for copied files using `shutil.copy2`
+- Tries to preserve EXIF metadata during HEIC/HEIF to JPG conversion
+- Tries to preserve ICC color profile during conversion
+- Preserves file modification metadata for converted files using `shutil.copystat`
+- Skips existing files by default
+- Can overwrite existing output files with the `--overwrite` option
+- Supports custom input and output folder names
 
 ## How It Works
 
-When you run the script:
+By default, the script expects this structure:
 
-1. It checks all files in the same directory as the script.
-2. It creates an `output` folder if it does not already exist.
-3. For each file:
-   - If the file is a `.heic` image, it is converted to `.jpg`
-   - If the file is not a `.heic` image, it is copied unchanged to the `output` folder
-4. If a HEIC conversion fails, the original HEIC file is copied to the `output` folder instead
-5. A log file is created with details about the process
+```text
+project/
+├── convert_heic_tree.py
+└── zdjecia/
+```
+
+When you run the script from the `project` folder:
+
+1. It reads files from `./zdjecia`.
+2. It creates `./zdjecia-output` if it does not exist.
+3. It goes through all files inside `zdjecia`, including subfolders.
+4. For every HEIC/HEIF file:
+   - the file is converted to `.jpg`
+   - the output file is saved in the same relative folder inside `zdjecia-output`
+5. For every non-HEIC file:
+   - the file is copied unchanged to the corresponding folder inside `zdjecia-output`
+6. Existing output files are skipped unless `--overwrite` is used.
+7. A short summary is printed after the process finishes.
 
 ## Requirements
 
@@ -37,52 +80,177 @@ When you run the script:
 Install the required packages:
 
 ```bash
-pip install Pillow pillow-heif
+python -m pip install pillow pillow-heif
+```
+
+On some systems, especially when using multiple Python versions, use:
+
+```bash
+python3 -m pip install pillow pillow-heif
 ```
 
 ## Usage
-1. Place the script in a folder with your files
-2. Put your `.HEIC` images and any other files into the same folder
-3. Run the script:
-```bash
-python main.py
-```
-If your script file has a different name, replace `main.py` with the actual filename.
 
-## Output
-After running the script, you will get:
-- An output/ folder containing:
-    - converted .jpg files
-    - copied non-HEIC files
-    - original HEIC files only if conversion failed
-- A log file such as log.txt or conversion.log depending on your script settings
+Place the script in your project folder:
+
+```text
+project/
+├── convert_heic_tree.py
+└── zdjecia/
+```
+
+Run:
+
+```bash
+python convert_heic_tree.py
+```
+
+Or, on some systems:
+
+```bash
+python3 convert_heic_tree.py
+```
+
+## Command Line Options
+
+### Default run
+
+```bash
+python convert_heic_tree.py
+```
+
+Uses:
+
+```text
+input:  ./zdjecia
+output: ./zdjecia-output
+```
+
+### Custom input and output folders
+
+```bash
+python convert_heic_tree.py --input zdjecia --output zdjecia-output
+```
+
+Example with different folder names:
+
+```bash
+python convert_heic_tree.py --input photos --output photos-output
+```
+
+### Overwrite existing files
+
+By default, if a file already exists in the output folder, it is skipped.
+
+To overwrite existing files:
+
+```bash
+python convert_heic_tree.py --overwrite
+```
+
+### Change JPG quality
+
+Default JPG quality is `95`.
+
+```bash
+python convert_heic_tree.py --quality 90
+```
+
+Allowed range:
+
+```text
+1-95
+```
+
 ## Example
-### Input folder
+
+### Input
+
+```text
+project/
+├── convert_heic_tree.py
+└── zdjecia/
+    ├── wakacje/
+    │   ├── IMG_0001.HEIC
+    │   ├── IMG_0002.jpg
+    │   └── IMG_0003.mov
+    └── rodzina/
+        ├── IMG_0004.heic
+        └── IMG_0005.png
 ```
-project-folder/
-├── main.py
-├── photo1.HEIC
-├── photo2.HEIC
-├── notes.txt
-└── image.png
+
+### Output
+
+```text
+project/
+├── convert_heic_tree.py
+├── zdjecia/
+│   ├── wakacje/
+│   │   ├── IMG_0001.HEIC
+│   │   ├── IMG_0002.jpg
+│   │   └── IMG_0003.mov
+│   └── rodzina/
+│       ├── IMG_0004.heic
+│       └── IMG_0005.png
+└── zdjecia-output/
+    ├── wakacje/
+    │   ├── IMG_0001.jpg
+    │   ├── IMG_0002.jpg
+    │   └── IMG_0003.mov
+    └── rodzina/
+        ├── IMG_0004.jpg
+        └── IMG_0005.png
 ```
-### Output folder after running
-```
-project-folder/
-├── main.py
-├── log.txt
-├── output/
-│   ├── photo1.jpg
-│   ├── photo2.jpg
-│   ├── notes.txt
-│   └── image.png
-├── photo1.HEIC
-├── photo2.HEIC
-├── notes.txt
-└── image.png
-```
+
 ## Notes
-- The original files are not modified
-- The script works only on files in the script directory, not in subfolders
-- JPEG quality is set in the script and can be adjusted
-- If a filename already exists in the `output` folder, the script creates a unique name like `photo_1.jpg`
+
+- Original files are never modified.
+- HEIC/HEIF files are converted to JPG.
+- Non-HEIC files are copied unchanged.
+- Videos are copied unchanged.
+- The output folder must not be located inside the input folder.
+- The script saves only the first/main image from a HEIC/HEIF file.
+- When converting from HEIC/HEIF to JPG, not every container-specific metadata field can always be preserved.
+- The script preserves the most important image metadata when available:
+  - EXIF
+  - ICC color profile
+  - file modification metadata
+- If a converted file or copied file already exists in the output folder, it is skipped unless `--overwrite` is used.
+
+## Troubleshooting
+
+### `ModuleNotFoundError: No module named 'pillow_heif'`
+
+Install dependencies:
+
+```bash
+python -m pip install pillow pillow-heif
+```
+
+### Input folder does not exist
+
+Make sure your structure looks like this:
+
+```text
+project/
+├── convert_heic_tree.py
+└── zdjecia/
+```
+
+Then run the script from inside `project`:
+
+```bash
+python convert_heic_tree.py
+```
+
+### Output files are skipped
+
+This means files with the same names already exist in `zdjecia-output`.
+
+Use:
+
+```bash
+python convert_heic_tree.py --overwrite
+```
+
+to regenerate them.
