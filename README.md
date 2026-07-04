@@ -1,13 +1,22 @@
 # bulk-heic-to-jpg
 
-Python script for batch converting `.HEIC` / `.HEIF` photos to `.JPG` while preserving the original folder structure and metadata when possible.
+A Python script for batch converting `.HEIC` / `.HEIF` photos to `.JPG` while preserving the original folder structure and metadata when possible.
 
-The script is intended to be placed in a project folder, for example:
+The script is designed for projects where photos and videos are stored in a root input folder with many nested subfolders.
+
+By default, the script uses:
+
+```text
+input:  ./photos
+output: ./photos-output
+```
+
+## Example Project Structure
 
 ```text
 project/
 ├── convert_heic_tree.py
-└── zdjecia/
+└── photos/
     ├── album-1/
     │   ├── photo1.HEIC
     │   ├── photo2.jpg
@@ -21,15 +30,15 @@ After running the script, the result will be saved in:
 
 ```text
 project/
-└── zdjecia-output/
+└── photos-output/
 ```
 
-The `zdjecia-output` folder will contain the same folder structure as `zdjecia`.
+The `photos-output` folder will contain the same folder structure as `photos`.
 
 ## Features
 
-- Recursively scans the input folder and all its subfolders
-- Converts `.heic`, `.heif`, `.heics`, `.heifs` and `.hif` files to `.jpg`
+- Recursively scans the input folder and all of its subfolders
+- Converts `.heic`, `.heif`, `.heics`, `.heifs`, and `.hif` files to `.jpg`
 - Copies all non-HEIC files unchanged, including:
   - `.jpg`
   - `.jpeg`
@@ -53,19 +62,19 @@ By default, the script expects this structure:
 ```text
 project/
 ├── convert_heic_tree.py
-└── zdjecia/
+└── photos/
 ```
 
 When you run the script from the `project` folder:
 
-1. It reads files from `./zdjecia`.
-2. It creates `./zdjecia-output` if it does not exist.
-3. It goes through all files inside `zdjecia`, including subfolders.
+1. It reads files from `./photos`.
+2. It creates `./photos-output` if it does not exist.
+3. It goes through all files inside `photos`, including subfolders.
 4. For every HEIC/HEIF file:
    - the file is converted to `.jpg`
-   - the output file is saved in the same relative folder inside `zdjecia-output`
+   - the output file is saved in the same relative folder inside `photos-output`
 5. For every non-HEIC file:
-   - the file is copied unchanged to the corresponding folder inside `zdjecia-output`
+   - the file is copied unchanged to the corresponding folder inside `photos-output`
 6. Existing output files are skipped unless `--overwrite` is used.
 7. A short summary is printed after the process finishes.
 
@@ -96,7 +105,7 @@ Place the script in your project folder:
 ```text
 project/
 ├── convert_heic_tree.py
-└── zdjecia/
+└── photos/
 ```
 
 Run:
@@ -113,7 +122,7 @@ python3 convert_heic_tree.py
 
 ## Command Line Options
 
-### Default run
+### Default Run
 
 ```bash
 python convert_heic_tree.py
@@ -122,23 +131,23 @@ python convert_heic_tree.py
 Uses:
 
 ```text
-input:  ./zdjecia
-output: ./zdjecia-output
+input:  ./photos
+output: ./photos-output
 ```
 
-### Custom input and output folders
-
-```bash
-python convert_heic_tree.py --input zdjecia --output zdjecia-output
-```
-
-Example with different folder names:
+### Custom Input and Output Folders
 
 ```bash
 python convert_heic_tree.py --input photos --output photos-output
 ```
 
-### Overwrite existing files
+Example with different folder names:
+
+```bash
+python convert_heic_tree.py --input source-media --output converted-media
+```
+
+### Overwrite Existing Files
 
 By default, if a file already exists in the output folder, it is skipped.
 
@@ -148,7 +157,7 @@ To overwrite existing files:
 python convert_heic_tree.py --overwrite
 ```
 
-### Change JPG quality
+### Change JPG Quality
 
 Default JPG quality is `95`.
 
@@ -162,19 +171,19 @@ Allowed range:
 1-95
 ```
 
-## Example
+## Full Example
 
 ### Input
 
 ```text
 project/
 ├── convert_heic_tree.py
-└── zdjecia/
-    ├── wakacje/
+└── photos/
+    ├── vacation/
     │   ├── IMG_0001.HEIC
     │   ├── IMG_0002.jpg
     │   └── IMG_0003.mov
-    └── rodzina/
+    └── family/
         ├── IMG_0004.heic
         └── IMG_0005.png
 ```
@@ -184,20 +193,20 @@ project/
 ```text
 project/
 ├── convert_heic_tree.py
-├── zdjecia/
-│   ├── wakacje/
+├── photos/
+│   ├── vacation/
 │   │   ├── IMG_0001.HEIC
 │   │   ├── IMG_0002.jpg
 │   │   └── IMG_0003.mov
-│   └── rodzina/
+│   └── family/
 │       ├── IMG_0004.heic
 │       └── IMG_0005.png
-└── zdjecia-output/
-    ├── wakacje/
+└── photos-output/
+    ├── vacation/
     │   ├── IMG_0001.jpg
     │   ├── IMG_0002.jpg
     │   └── IMG_0003.mov
-    └── rodzina/
+    └── family/
         ├── IMG_0004.jpg
         └── IMG_0005.png
 ```
@@ -227,14 +236,14 @@ Install dependencies:
 python -m pip install pillow pillow-heif
 ```
 
-### Input folder does not exist
+### Input Folder Does Not Exist
 
 Make sure your structure looks like this:
 
 ```text
 project/
 ├── convert_heic_tree.py
-└── zdjecia/
+└── photos/
 ```
 
 Then run the script from inside `project`:
@@ -243,9 +252,9 @@ Then run the script from inside `project`:
 python convert_heic_tree.py
 ```
 
-### Output files are skipped
+### Output Files Are Skipped
 
-This means files with the same names already exist in `zdjecia-output`.
+This means files with the same names already exist in `photos-output`.
 
 Use:
 

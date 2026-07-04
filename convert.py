@@ -2,38 +2,37 @@
 """
 convert_heic_tree.py
 
-Umieść ten plik w katalogu projektu, np.:
+Place this file in your project directory, for example:
 
     /project/convert_heic_tree.py
-    /project/zdjecia/
+    /project/photos/
 
-Domyślnie skrypt:
-- czyta pliki z:      ./zdjecia
-- zapisuje wynik do: ./zdjecia-output
-- zachowuje strukturę podfolderów
-- konwertuje .heic/.heif do .jpg
-- kopiuje wszystkie pozostałe pliki bez zmian
-- zachowuje metadane plikowe tam, gdzie pozwala na to system
-- próbuje zachować EXIF i ICC przy konwersji HEIC -> JPG
+By default, the script:
+- reads files from:    ./photos
+- writes output to:    ./photos-output
+- preserves the original folder structure
+- converts .heic/.heif files to .jpg
+- copies all other files unchanged
+- preserves file metadata where supported by the operating system
+- tries to preserve EXIF and ICC metadata during HEIC/HEIF -> JPG conversion
 
-Instalacja zależności:
+Install dependencies:
 
     python -m pip install pillow pillow-heif
 
-Uruchomienie:
+Run:
 
     python convert_heic_tree.py
 
-Opcjonalnie:
+Optional usage:
 
-    python convert_heic_tree.py --input zdjecia --output zdjecia-output --quality 95 --overwrite
+    python convert_heic_tree.py --input photos --output photos-output --quality 95 --overwrite
 """
 
 from __future__ import annotations
 
 import argparse
 import shutil
-import sys
 from pathlib import Path
 from typing import Iterable
 
@@ -46,28 +45,31 @@ HEIC_EXTENSIONS = {".heic", ".heif", ".heics", ".heifs", ".hif"}
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Rekursywnie konwertuje HEIC/HEIF do JPG i kopiuje resztę plików do folderu output."
+        description=(
+            "Recursively converts HEIC/HEIF files to JPG and copies all other "
+            "files into an output directory while preserving folder structure."
+        )
     )
     parser.add_argument(
         "--input",
-        default="zdjecia",
-        help="Folder wejściowy ze zdjęciami/filmami. Domyślnie: zdjecia",
+        default="photos",
+        help="Input folder containing photos and videos. Default: photos",
     )
     parser.add_argument(
         "--output",
-        default="zdjecia-output",
-        help="Folder wyjściowy. Domyślnie: zdjecia-output",
+        default="photos-output",
+        help="Output folder. Default: photos-output",
     )
     parser.add_argument(
         "--quality",
         type=int,
         default=95,
-        help="Jakość JPG od 1 do 95. Domyślnie: 95",
+        help="JPG quality from 1 to 95. Default: 95",
     )
     parser.add_argument(
         "--overwrite",
         action="store_true",
-        help="Nadpisuj istniejące pliki w folderze output.",
+        help="Overwrite existing files in the output folder.",
     )
     return parser.parse_args()
 
@@ -88,8 +90,8 @@ def ensure_parent_dir(path: Path) -> None:
 
 def prepare_destination(path: Path, overwrite: bool) -> bool:
     """
-    Zwraca True, jeżeli można zapisać plik.
-    Zwraca False, jeżeli plik istnieje i nie chcemy nadpisywać.
+    Returns True if the destination file can be written.
+    Returns False if the file already exists and overwrite is disabled.
     """
     ensure_parent_dir(path)
 
@@ -104,8 +106,8 @@ def prepare_destination(path: Path, overwrite: bool) -> bool:
 
 def make_jpeg_compatible(image: Image.Image) -> Image.Image:
     """
-    JPEG nie obsługuje kanału alpha, więc dla obrazów z przezroczystością
-    spłaszczamy je na białym tle. Standardowe zdjęcia z telefonu zwykle są RGB.
+    JPEG does not support an alpha channel, so images with transparency are
+    flattened onto a white background. Standard phone photos are usually RGB.
     """
     has_alpha = image.mode in ("RGBA", "LA") or (
         image.mode == "P" and "transparency" in image.info
@@ -129,8 +131,8 @@ def convert_heic_to_jpg(src: Path, dst: Path, quality: int, overwrite: bool) -> 
 
     try:
         with Image.open(src) as image:
-            # W HEIC/HEIF może być więcej niż jedna klatka/obraz.
-            # Dla typowych zdjęć z telefonu zapisujemy obraz główny/pierwszy.
+            # HEIC/HEIF files may contain more than one image/frame.
+            # For typical phone photos, the first/main image is saved.
             try:
                 image.seek(0)
             except EOFError:
@@ -155,7 +157,7 @@ def convert_heic_to_jpg(src: Path, dst: Path, quality: int, overwrite: bool) -> 
 
             output_image.save(dst, **save_kwargs)
 
-        # Zachowanie metadanych plikowych, np. czasu modyfikacji.
+        # Preserve file-level metadata, such as modification time.
         shutil.copystat(src, dst, follow_symlinks=True)
         return "converted"
 
@@ -165,7 +167,7 @@ def convert_heic_to_jpg(src: Path, dst: Path, quality: int, overwrite: bool) -> 
                 dst.unlink()
             except OSError:
                 pass
-        print(f"[BŁĄD] Nie udało się przekonwertować: {src} -> {dst} ({exc})")
+        print(f"[ERROR] Failed to convert: {src} -> {dst} ({exc})")
         return "failed"
 
 
@@ -182,7 +184,7 @@ def copy_file(src: Path, dst: Path, overwrite: bool) -> str:
                 dst.unlink()
             except OSError:
                 pass
-        print(f"[BŁĄD] Nie udało się skopiować: {src} -> {dst} ({exc})")
+        print(f"[ERROR] Failed to copy: {src} -> {dst} ({exc})")
         return "failed"
 
 
@@ -190,7 +192,7 @@ def main() -> int:
     args = parse_args()
 
     if not 1 <= args.quality <= 95:
-        print("[BŁĄD] --quality musi być w zakresie 1-95.")
+        print("[ERROR] --quality must be in the range 1-95.")
         return 2
 
     project_dir = Path.cwd()
@@ -198,14 +200,14 @@ def main() -> int:
     output_dir = (project_dir / args.output).resolve()
 
     if not input_dir.exists() or not input_dir.is_dir():
-        print(f"[BŁĄD] Folder wejściowy nie istnieje albo nie jest folderem: {input_dir}")
+        print(f"[ERROR] Input folder does not exist or is not a directory: {input_dir}")
         return 2
 
-    # Zabezpieczenie przed sytuacją, w której output znajduje się wewnątrz input
-    # i skrypt zacząłby kopiować własny output.
+    # Prevent the output directory from being placed inside the input directory,
+    # which would make the script process its own generated output.
     try:
         output_dir.relative_to(input_dir)
-        print("[BŁĄD] Folder output nie może znajdować się wewnątrz folderu input.")
+        print("[ERROR] Output folder must not be located inside the input folder.")
         return 2
     except ValueError:
         pass
@@ -233,13 +235,13 @@ def main() -> int:
 
         stats[result] += 1
 
-    print("\nGotowe.")
-    print(f"Folder wejściowy:  {input_dir}")
-    print(f"Folder wyjściowy: {output_dir}")
-    print(f"Przekonwertowano HEIC/HEIF: {stats['converted']}")
-    print(f"Skopiowano pozostałe pliki: {stats['copied']}")
-    print(f"Pominięto istniejące pliki: {stats['skipped_exists']}")
-    print(f"Błędy: {stats['failed']}")
+    print("\nDone.")
+    print(f"Input folder:    {input_dir}")
+    print(f"Output folder:   {output_dir}")
+    print(f"HEIC/HEIF files converted: {stats['converted']}")
+    print(f"Other files copied:        {stats['copied']}")
+    print(f"Existing files skipped:    {stats['skipped_exists']}")
+    print(f"Errors:                    {stats['failed']}")
 
     return 1 if stats["failed"] else 0
 
